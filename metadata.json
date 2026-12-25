@@ -1,0 +1,6 @@
+{
+  "name": "Meteo DZ",
+  "description": "METEO DZ BY CARLOS — Live weather forecasts, air quality, and interactive map covering all 69 Algerian wilayas and 1,541 communes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
