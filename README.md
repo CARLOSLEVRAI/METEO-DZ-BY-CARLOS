@@ -1,46 +1,52 @@
 # METEO DZ BY CARLOS
 
-A modern native Android weather application built with **Kotlin**, **Jetpack Compose**, and **Material 3** — branded with the official **CARLOS4QUALITY** logo and featuring complete coverage of Algeria's updated administrative division.
+An Algeria-first native Android weather application built with **Kotlin**, **Jetpack Compose**, and **Material 3**, covering all **69 official Algerian wilayas** and **1,541 communes** with live Open-Meteo forecasts, air quality, regional summaries, and full Arabic (RTL) / English (LTR) support.
 
-## Download APK
+- **Package Name:** `com.aistudio.meteodz.crlsqz`
+- **Current Version:** `1.1` (`versionCode = 2`)
+- **Developer:** CARLOS4QUALITY
 
-Prebuilt debug APKs are automatically built by GitHub Actions on every push:
-- Open the **Releases** section of this repository (or **Actions → Build Android APK → Artifacts**) and download `app-debug.apk`.
-- Enable *Install from unknown sources* on your Android device if prompted.
+## Key Features
 
-## Features
+- **Algeria Weather Center** — Searchable directory of all **69 official wilayas** (Law 26-06, including new wilayas **59–69**) and **1,541 communes**, organized across **North**, **Highlands**, **South**, and **Sahara** with quick-access major cities (Algiers, Oran, Constantine, Annaba, Béjaïa, Tlemcen, Sétif, Batna, Ghardaïa, Tamanrasset, Adrar, and more).
+- **Daily Regional Weather Insights** — Live factual summaries for North/Coastal, Highlands, South, and Sahara regions computed directly from Open-Meteo station readings across the 69 wilayas.
+- **Local Weather Experience** — Current temperature, feels-like, daily high/low, humidity, cloud cover, pressure, visibility, UV index, wind speed/direction/gusts, rain probability, sunrise/sunset arc, 24-hour timeline, and 7-day / 16-day forecasts with charts. Unavailable metrics are clearly labeled instead of fabricated.
+- **Interactive Algeria Weather Map** — Accurate geographic outline with pinch-to-zoom/pan, region filters (**All 69, North, Highlands, South, Sahara, New 59–69**), live temperature-coded markers, decluttered temperature pills, and offline retry state.
+- **Air Quality** — AQI, PM2.5, PM10, NO₂, O₃, and CO with localized pollutant explanations and graceful partial-data display.
+- **Arabic & English** — Complete bilingual interface with automatic **RTL (Arabic)** / **LTR (English)** layouts and saved preferences.
+- **Favorites, GPS, Notifications & Caching** — Save favorite locations for instant switching, GPS detection matched to the nearest Algerian commune, Room caching + shared 15-minute batch caching, weather/rain/severe alerts, and shareable weather cards.
 
-- **Full Algeria Coverage (Law 26-06)** — All **69 official wilayas** (including the 11 new wilayas numbered **59–69**) and **1,541 communes** with verified coordinates and bilingual Arabic / English-French names.
-- **Live Weather Data** — Powered by [Open-Meteo](https://open-meteo.com/) with no API key required:
-  - Current temperature, feels-like, daily high/low, humidity, cloud cover, pressure, visibility, UV index, wind speed/direction/gusts, rain probability, and sunrise/sunset gauge.
-  - **24-hour** hourly timeline and **7-day / 16-day** daily forecasts with temperature, rain probability, and wind charts.
-  - **Air Quality** readings: AQI, PM2.5, PM10, CO, NO₂, and O₃ with health guidance.
-- **Interactive Algeria Weather Map** — Real geographic outline with zoom/pan, region filters (All 69, North, Highlands, South, New 59–69), live temperature-coded wilaya markers, and quick commune browsing.
-- **Full Bilingual Support** — Instant switching between **English (LTR)** and **Arabic (RTL)** with remembered preferences.
-- **Favorites & GPS Detection** — Automatic GPS location matched to the nearest Algerian commune, plus saved favorites with live weather previews.
-- **Offline Caching & Alerts** — Recent forecasts cached locally with Room for offline viewing, plus weather, rain, and severe condition notifications and shareable branded weather card images.
-- **Dynamic Design** — Weather-reactive animated backgrounds, custom animated weather icons, glassmorphism cards, and Dark / Light / System themes.
+## Automated Signed Release Builds (GitHub Actions)
 
-## Tech Stack
+Production release APKs are compiled and verified by `.github/workflows/android-release.yml` on pushes to `main`/`master`, version tags (`v*`), or manual dispatch.
 
-- **Language & UI:** Kotlin, Jetpack Compose, Material 3
-- **Architecture:** MVVM with Repository Pattern
-- **Networking:** Retrofit, OkHttp, Moshi
-- **Local Storage:** Room (favorites & offline weather cache), DataStore Preferences (settings)
-- **Location:** Google Play Services FusedLocationProviderClient
-- **CI/CD:** GitHub Actions (`.github/workflows/build-apk.yml`)
+**No keystores, passwords, or private keys are ever committed to this repository.**
+
+### Required Repository Secrets
+
+Configure all four secrets in **GitHub → Repository Settings → Secrets and variables → Actions → New repository secret**:
+
+| Secret | Description |
+| :--- | :--- |
+| `ANDROID_KEYSTORE_BASE64` | Base64-encoded private release `.jks` keystore (`base64 -w 0 release.jks`) |
+| `ANDROID_KEYSTORE_PASSWORD` | Password for the keystore |
+| `ANDROID_KEY_ALIAS` | Key alias inside the keystore |
+| `ANDROID_KEY_PASSWORD` | Password for the private key |
+
+If any secret is missing, the workflow **stops immediately** and prints setup instructions in the Actions summary instead of producing an unsigned or debug-signed APK.
+
+When all secrets are configured, the workflow:
+1. Decodes and validates the keystore strictly in temporary runner storage (`$RUNNER_TEMP`), deleting it in an `always()` cleanup step.
+2. Compiles `:app:assembleRelease` using the Gradle wrapper.
+3. Verifies the APK signature with `apksigner` (rejecting any debug certificate), confirms `applicationId = com.aistudio.meteodz.crlsqz`, verifies `application-debuggable` is absent, and records SHA-256 fingerprints in the job summary.
+4. Uploads `MeteoDZ-by-Carlos-release-signed-apk` as a downloadable artifact (and publishes a GitHub Release on `v*` tags).
 
 ## Build Locally
 
-1. Clone the repository and open it in **Android Studio**.
-2. Make sure JDK 21 and the Android SDK are configured.
-3. Wait for Gradle sync, then run on a device/emulator or select **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
+1. Open the project in **Android Studio** with **JDK 21** and the **Android SDK**.
+2. Sync Gradle and build a debug preview or configure your local release signing environment variables (`KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`) before running `./gradlew :app:assembleRelease`.
 
-## API & Data Attribution
+## Data Attribution
 
 - Weather, Air Quality, and Geocoding data provided by **[Open-Meteo.com](https://open-meteo.com/)** (CC BY 4.0).
-- Administrative structure reflects Algeria's official **69 wilayas & 1,541 communes**.
-
----
-
-**METEO DZ BY CARLOS** · Official **CARLOS4QUALITY** Edition
+- Administrative divisions cover Algeria's official **69 wilayas & 1,541 communes**.
