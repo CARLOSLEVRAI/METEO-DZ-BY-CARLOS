@@ -35,6 +35,10 @@ Configure all four secrets in **GitHub → Repository Settings → Secrets and v
 
 If any secret is missing, the workflow **stops immediately** and prints setup instructions in the Actions summary instead of producing an unsigned or debug-signed APK.
 
+To generate or encode your keystore safely outside this repository:
+- **Windows (PowerShell):** `powershell -ExecutionPolicy Bypass -File .\scripts\prepare-signing-secrets.ps1`
+- **macOS / Linux:** `bash ./scripts/prepare-signing-secrets.sh`
+
 When all secrets are configured, the workflow:
 1. Decodes and validates the keystore strictly in temporary runner storage (`$RUNNER_TEMP`), deleting it in an `always()` cleanup step.
 2. Compiles `:app:assembleRelease` using the Gradle wrapper.
