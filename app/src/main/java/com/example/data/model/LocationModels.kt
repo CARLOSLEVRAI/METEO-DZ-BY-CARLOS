@@ -43,13 +43,8 @@ data class Wilaya(
   val communes: List<Commune>,
 ) {
   val formattedCode: String get() = code.toString().padStart(2, '0')
-  val region: AlgeriaRegion
-    get() =
-      when {
-        lat >= 35.8 -> AlgeriaRegion.NORTH
-        lat >= 33.4 -> AlgeriaRegion.HIGHLANDS
-        else -> AlgeriaRegion.SOUTH
-      }
+  val isCoastal: Boolean get() = code in AlgeriaGeography.coastalWilayaCodes
+  val region: AlgeriaRegion get() = AlgeriaGeography.regionForWilaya(code, lat)
 }
 
 enum class AlgeriaRegion {
@@ -57,7 +52,44 @@ enum class AlgeriaRegion {
   NORTH,
   HIGHLANDS,
   SOUTH,
+  SAHARA,
   NEW_WILAYAS,
+}
+
+object AlgeriaGeography {
+  val coastalWilayaCodes: Set<Int> =
+    setOf(2, 6, 13, 15, 16, 18, 21, 23, 27, 31, 35, 36, 42, 46)
+
+  // Key national hubs shown in quick-access strips and prioritized map labels
+  val majorHubOrder: List<Int> = listOf(16, 31, 25, 23, 6, 13, 19, 5, 47, 11, 1, 7, 30, 8)
+  val majorMapLabelCodes: Set<Int> = setOf(16, 31, 25, 23, 6, 13, 19, 5, 47, 11, 1, 8, 30, 33, 37, 56)
+
+  private val northWilayaCodes: Set<Int> =
+    setOf(2, 6, 9, 10, 13, 15, 16, 18, 21, 22, 23, 24, 25, 26, 27, 29, 31, 35, 36, 42, 43, 44, 46, 48)
+
+  private val highlandsWilayaCodes: Set<Int> =
+    setOf(3, 4, 5, 12, 14, 17, 19, 20, 28, 32, 34, 38, 40, 41, 45, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68)
+
+  private val southWilayaCodes: Set<Int> =
+    setOf(7, 8, 30, 39, 47, 51, 55, 57, 58, 69)
+
+  private val saharaWilayaCodes: Set<Int> =
+    setOf(1, 11, 33, 37, 49, 50, 52, 53, 54, 56)
+
+  fun regionForWilaya(code: Int, lat: Double): AlgeriaRegion =
+    when (code) {
+      in northWilayaCodes -> AlgeriaRegion.NORTH
+      in highlandsWilayaCodes -> AlgeriaRegion.HIGHLANDS
+      in southWilayaCodes -> AlgeriaRegion.SOUTH
+      in saharaWilayaCodes -> AlgeriaRegion.SAHARA
+      else ->
+        when {
+          lat >= 35.6 -> AlgeriaRegion.NORTH
+          lat >= 33.6 -> AlgeriaRegion.HIGHLANDS
+          lat >= 30.5 -> AlgeriaRegion.SOUTH
+          else -> AlgeriaRegion.SAHARA
+        }
+    }
 }
 
 data class SelectedLocation(
@@ -91,3 +123,18 @@ data class WilayaMapSnapshot(
   val windSpeedKmh: Double,
   val isDay: Boolean,
 )
+
+data class RegionalInsight(
+  val region: AlgeriaRegion,
+  val stationCount: Int,
+  val avgTempC: Double,
+  val minTempC: Double,
+  val maxTempC: Double,
+  val warmestWilaya: Wilaya,
+  val coolestWilaya: Wilaya,
+  val avgWindKmh: Double,
+  val maxWindKmh: Double,
+  val rainyCount: Int,
+  val stormCount: Int,
+)
+

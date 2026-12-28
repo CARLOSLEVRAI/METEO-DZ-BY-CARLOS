@@ -36,12 +36,24 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.data.local.UserSettings
+import com.example.data.model.AlgeriaRegion
 import com.example.data.model.SelectedLocation
 import com.example.data.model.Wilaya
+import com.example.data.model.WilayaMapSnapshot
 import com.example.data.repository.FavoriteWeatherSummary
 import com.example.ui.components.AnimatedWeatherIcon
 import com.example.ui.components.GlassCard
+import com.example.ui.components.regionAccentColor
 import com.example.ui.strings.AppStrings
 import com.example.ui.strings.Formatters
 import com.example.ui.theme.LocalMeteoColors
@@ -51,6 +63,8 @@ fun FavoritesScreen(
   favorites: List<SelectedLocation>,
   summaries: Map<String, FavoriteWeatherSummary>,
   popularWilayas: List<Wilaya>,
+  allWilayas: List<Wilaya>,
+  mapSnapshots: List<WilayaMapSnapshot>,
   settings: UserSettings,
   strings: AppStrings,
   onSelectLocation: (SelectedLocation) -> Unit,
@@ -60,7 +74,21 @@ fun FavoritesScreen(
   modifier: Modifier = Modifier,
 ) {
   val extra = LocalMeteoColors.current
-  val favoriteIds = favorites.map { it.id }.toSet()
+  val favoriteIds = remember(favorites) { favorites.map { it.id }.toSet() }
+  val snapshotsByCode = remember(mapSnapshots) { mapSnapshots.associateBy { it.wilaya.code } }
+  var selectedRegion by remember { mutableStateOf(AlgeriaRegion.ALL) }
+
+  val directoryWilayas =
+    remember(selectedRegion, popularWilayas, allWilayas) {
+      when (selectedRegion) {
+        AlgeriaRegion.ALL -> popularWilayas
+        AlgeriaRegion.NORTH -> allWilayas.filter { it.region == AlgeriaRegion.NORTH }
+        AlgeriaRegion.HIGHLANDS -> allWilayas.filter { it.region == AlgeriaRegion.HIGHLANDS }
+        AlgeriaRegion.SOUTH -> allWilayas.filter { it.region == AlgeriaRegion.SOUTH }
+        AlgeriaRegion.SAHARA -> allWilayas.filter { it.region == AlgeriaRegion.SAHARA }
+        AlgeriaRegion.NEW_WILAYAS -> allWilayas.filter { it.isNew }
+      }
+    }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -81,7 +109,7 @@ fun FavoritesScreen(
               color = extra.heroText,
             )
             Text(
-              "${favorites.size} ${strings.communesWord}",
+              "${favorites.size} ${strings.locationsWord}",
               style = MaterialTheme.typography.bodyMedium,
               color = extra.heroMuted,
             )
@@ -193,23 +221,46 @@ fun FavoritesScreen(
         }
       }
 
-      // Popular Algerian wilayas quick-add section
-      if (popularWilayas.isNotEmpty()) {
+      // Algeria Directory organized by region (North, Highlands, South, Sahara, New 59–69)
+      if (popularWilayas.isNotEmpty() || allWilayas.isNotEmpty()) {
         item {
           Spacer(Modifier.height(6.dp))
           Text(
-            strings.quickAddTitle,
-            style = MaterialTheme.typography.titleMedium,
+            strings.browseByRegion,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = extra.heroText,
           )
+          Spacer(Modifier.height(8.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            listOf(
+              AlgeriaRegion.ALL to strings.mapFilterAll,
+              AlgeriaRegion.NORTH to strings.mapFilterNorth,
+              AlgeriaRegion.HIGHLANDS to strings.mapFilterHighlands,
+              AlgeriaRegion.SOUTH to strings.mapFilterSouth,
+              AlgeriaRegion.SAHARA to strings.mapFilterSahara,
+              AlgeriaRegion.NEW_WILAYAS to strings.mapFilterNew,
+            ).forEach { (region, label) ->
+              FilterChip(
+                selected = selectedRegion == region,
+                onClick = { selectedRegion = region },
+                label = { Text(label) },
+                modifier = Modifier.testTag("favorites_filter_${region.name.lowercase()}"),
+              )
+            }
+          }
         }
-        items(popularWilayas.chunked(2)) { pair ->
+        items(directoryWilayas.chunked(2)) { pair ->
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             pair.forEach { w ->
               val saved = favoriteIds.contains("w${w.code}_capital")
+              val snap = snapshotsByCode[w.code]
+              val regAccent = regionAccentColor(w.region)
               GlassCard(
                 cornerRadius = 18.dp,
                 contentPadding = PaddingValues(12.dp),
@@ -228,7 +279,15 @@ fun FavoritesScreen(
                       Text(
                         w.formattedCode,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (w.isNew) extra.brandMagenta else extra.accentCyan,
+                        color = if (w.isNew) extra.brandMagenta else regAccent,
+                      )
+                      Spacer(Modifier.width(5.dp))
+                      Text(
+                        strings.regionName(w.region),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extra.heroMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                       )
                       if (w.isNew) {
                         Spacer(Modifier.width(4.dp))
@@ -251,11 +310,21 @@ fun FavoritesScreen(
                       style = MaterialTheme.typography.titleMedium,
                       color = extra.heroText,
                       maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
                     )
+                    if (snap != null) {
+                      Text(
+                        "${Formatters.formatTemp(snap.temperatureC, settings.temperatureUnit)} · ${strings.weatherDescription(snap.weatherCode)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extra.accentCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
                   }
                   Icon(
-                    Icons.Rounded.Add,
-                    contentDescription = strings.addFavorite,
+                    if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
+                    contentDescription = if (saved) strings.removeFavorite else strings.addFavorite,
                     tint = if (saved) extra.brandMagenta else extra.accentCyan,
                     modifier = Modifier.size(20.dp),
                   )

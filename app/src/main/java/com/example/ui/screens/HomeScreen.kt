@@ -60,18 +60,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.UserSettings
 import com.example.data.model.AlertSeverity
+import com.example.data.model.AlgeriaRegion
 import com.example.data.model.HourlyForecastPoint
+import com.example.data.model.RegionalInsight
 import com.example.data.model.WeatherAlert
 import com.example.data.model.WeatherBundle
+import com.example.data.model.Wilaya
+import com.example.data.model.WilayaMapSnapshot
 import com.example.ui.WeatherUiState
 import com.example.ui.components.AirQualityCard
+import com.example.ui.components.AlgeriaRegionalInsightsCard
 import com.example.ui.components.AnimatedWeatherIcon
 import com.example.ui.components.CarlosBrandLogo
 import com.example.ui.components.GlassCard
+import com.example.ui.components.MajorCitiesStrip
 import com.example.ui.components.SunriseSunsetCard
 import com.example.ui.strings.AppStrings
 import com.example.ui.strings.Formatters
 import com.example.ui.theme.LocalMeteoColors
+import androidx.compose.runtime.remember
 import kotlin.math.roundToInt
 
 @Composable
@@ -81,10 +88,19 @@ fun HomeScreen(
   isFavorite: Boolean,
   isRefreshing: Boolean,
   isLocatingGps: Boolean,
+  majorHubs: List<Wilaya>,
+  mapSnapshots: List<WilayaMapSnapshot>,
+  regionalInsights: List<RegionalInsight>,
+  isInsightsLoading: Boolean,
+  insightsError: String?,
+  insightsLastUpdatedMillis: Long?,
   strings: AppStrings,
   onOpenSearch: () -> Unit,
   onRequestGps: () -> Unit,
   onRefresh: () -> Unit,
+  onRetryInsights: () -> Unit,
+  onSelectMajorCity: (Wilaya) -> Unit,
+  onOpenMapRegion: (AlgeriaRegion) -> Unit,
   onToggleFavorite: () -> Unit,
   onShareCard: (WeatherBundle) -> Unit,
   onOpenForecast: () -> Unit,
@@ -92,6 +108,7 @@ fun HomeScreen(
 ) {
   val extra = LocalMeteoColors.current
   val location = settings.selectedLocation
+  val snapshotsByCode = remember(mapSnapshots) { mapSnapshots.associateBy { it.wilaya.code } }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -116,9 +133,11 @@ fun HomeScreen(
                 color = extra.heroText,
               )
               Text(
-                strings.appSubtitle,
+                "${strings.appSubtitle} · ${strings.algeriaWeatherCenter}",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = extra.accentCyan,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
             }
           }
@@ -232,6 +251,20 @@ fun HomeScreen(
               modifier = Modifier.padding(end = 10.dp),
             )
           }
+        }
+      }
+
+      // Quick-access Major Algerian Cities strip with live batch temperatures
+      if (majorHubs.isNotEmpty()) {
+        item {
+          MajorCitiesStrip(
+            majorHubs = majorHubs,
+            snapshotsByCode = snapshotsByCode,
+            selectedWilayaCode = location.wilayaCode,
+            settings = settings,
+            strings = strings,
+            onSelectWilaya = onSelectMajorCity,
+          )
         }
       }
 
@@ -515,20 +548,34 @@ fun HomeScreen(
                   iconTint = Color(0xFFA78BFA),
                   label = strings.visibility,
                   value = Formatters.formatVisibility(curr.visibilityMeters, strings.isArabic),
-                  sub = "",
+                  sub = if (curr.visibilityMeters == null) strings.unavailable else "",
                   modifier = Modifier.weight(1f),
                 )
-                val uv = curr.uvIndex ?: 0.0
+                val uv = curr.uvIndex
                 MetricTile(
                   icon = Icons.Rounded.WbSunny,
                   iconTint = extra.sunAmber,
                   label = strings.uvIndex,
-                  value = String.format(java.util.Locale.US, "%.1f", uv),
-                  sub = strings.uvLabel(uv),
+                  value = if (uv != null) String.format(java.util.Locale.US, "%.1f", uv) else "—",
+                  sub = if (uv != null) strings.uvLabel(uv) else strings.unavailable,
                   modifier = Modifier.weight(1f),
                 )
               }
             }
+          }
+
+          // Daily Algeria Regional Weather Insights (real Open-Meteo data)
+          item {
+            AlgeriaRegionalInsightsCard(
+              insights = regionalInsights,
+              isLoading = isInsightsLoading,
+              errorMessage = insightsError,
+              lastUpdatedMillis = insightsLastUpdatedMillis,
+              settings = settings,
+              strings = strings,
+              onSelectRegion = onOpenMapRegion,
+              onRetry = onRetryInsights,
+            )
           }
 
           // Sunrise & Sunset Gauge

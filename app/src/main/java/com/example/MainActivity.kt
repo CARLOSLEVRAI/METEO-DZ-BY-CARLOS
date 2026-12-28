@@ -356,10 +356,19 @@ private fun MeteoDzApp(vm: MeteoViewModel) {
                       isFavorite = favoriteIds.contains(settings.selectedLocation.id),
                       isRefreshing = uiState.isRefreshing,
                       isLocatingGps = uiState.isLocatingGps,
+                      majorHubs = uiState.majorHubs,
+                      mapSnapshots = uiState.mapState.snapshots,
+                      regionalInsights = uiState.regionalInsights,
+                      isInsightsLoading = uiState.mapState.isLoading,
+                      insightsError = uiState.mapState.errorMessage,
+                      insightsLastUpdatedMillis = uiState.mapState.lastUpdatedMillis,
                       strings = strings,
                       onOpenSearch = { vm.openSearchSheet() },
                       onRequestGps = requestGps,
                       onRefresh = { vm.refreshWeather() },
+                      onRetryInsights = { vm.loadMapWeather(forceRefresh = true) },
+                      onSelectMajorCity = vm::selectWilaya,
+                      onOpenMapRegion = vm::openMapWithRegion,
                       onToggleFavorite = { vm.toggleFavorite(settings.selectedLocation) },
                       onShareCard = { bundle ->
                         WeatherShareCardHelper.shareWeatherCard(
@@ -387,7 +396,7 @@ private fun MeteoDzApp(vm: MeteoViewModel) {
                       onOpenWeatherForWilaya = vm::selectWilaya,
                       onBrowseCommunesForWilaya = { code -> vm.openSearchSheet(initialWilayaCode = code) },
                       onToggleWilayaFavorite = vm::addWilayaFavorite,
-                      onRefreshMap = vm::loadMapWeather,
+                      onRefreshMap = { vm.loadMapWeather(forceRefresh = true) },
                     )
 
                   MainTab.FORECAST ->
@@ -405,6 +414,8 @@ private fun MeteoDzApp(vm: MeteoViewModel) {
                       favorites = favorites,
                       summaries = uiState.favoriteSummaries,
                       popularWilayas = uiState.popularWilayas,
+                      allWilayas = uiState.allWilayas,
+                      mapSnapshots = uiState.mapState.snapshots,
                       settings = settings,
                       strings = strings,
                       onSelectLocation = { vm.selectLocation(it, navigateHome = true) },
@@ -438,11 +449,12 @@ private fun MeteoDzApp(vm: MeteoViewModel) {
         if (uiState.searchState.isVisible) {
           LocationSearchSheet(
             state = uiState.searchState,
+            majorHubs = uiState.majorHubs,
             totalCommunes = uiState.totalCommunes,
             favoriteIds = favoriteIds,
             strings = strings,
             onQueryChange = vm::updateSearchQuery,
-            onToggleOnlyNew = vm::toggleOnlyNewWilayas,
+            onSelectRegionFilter = vm::setSearchRegionFilter,
             onToggleExpandWilaya = vm::toggleExpandWilaya,
             onSelectWilaya = vm::selectWilaya,
             onSelectCommune = vm::selectCommune,
@@ -453,7 +465,7 @@ private fun MeteoDzApp(vm: MeteoViewModel) {
           )
         }
 
-        // Branded Splash Overlay with intact CARLOS4QUALITY logo
+        // Branded Splash Overlay with official METEO DZ BY CARLOS logo
         AnimatedVisibility(
           visible = uiState.splashVisible,
           exit = fadeOut(),
@@ -469,7 +481,7 @@ private fun MeteoDzApp(vm: MeteoViewModel) {
               Modifier.fillMaxSize()
                 .background(
                   Brush.verticalGradient(
-                    listOf(Color(0xFF040814), Color(0xFF0A1738), Color(0xFF150A2B))
+                    listOf(Color(0xFF03112B), Color(0xFF06255C), Color(0xFF04398E))
                   )
                 )
                 .windowInsetsPadding(WindowInsets.safeDrawing),
@@ -480,8 +492,8 @@ private fun MeteoDzApp(vm: MeteoViewModel) {
               verticalArrangement = Arrangement.Center,
               modifier = Modifier.scale(scale),
             ) {
-              CarlosBrandLogo(size = 168.dp, showGlowRing = true)
-              Spacer(Modifier.height(26.dp))
+              CarlosBrandLogo(size = 204.dp, showGlowRing = false)
+              Spacer(Modifier.height(22.dp))
               Text(
                 "METEO DZ",
                 style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.ExtraBold),
@@ -497,7 +509,7 @@ private fun MeteoDzApp(vm: MeteoViewModel) {
               Text(
                 "69 Wilayas · 1,541 Communes",
                 style = MaterialTheme.typography.labelLarge,
-                color = Color(0xFF9EB4DB),
+                color = Color(0xFFB7D3F8),
               )
             }
           }

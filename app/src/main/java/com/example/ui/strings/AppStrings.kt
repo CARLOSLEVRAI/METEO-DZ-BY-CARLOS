@@ -1,6 +1,7 @@
 package com.example.ui.strings
 
 import com.example.data.model.AlertType
+import com.example.data.model.AlgeriaRegion
 import com.example.data.model.AppLanguage
 import com.example.data.model.TemperatureUnit
 import com.example.data.model.WindUnit
@@ -117,7 +118,58 @@ data class AppStrings(
   val noMatches: String,
   val versionLabel: String,
   val newBadgeShort: String,
+  val algeriaWeatherCenter: String,
+  val majorCitiesTitle: String,
+  val mapFilterSahara: String,
+  val regionalInsightsTitle: String,
+  val regionalInsightsSubtitle: String,
+  val regionalInsightsLoading: String,
+  val regionalInsightsUnavailable: String,
+  val regionCoastalLabel: String,
+  val regionHighlandsSubtitle: String,
+  val regionSouthSubtitle: String,
+  val regionSaharaSubtitle: String,
+  val avgTempLabel: String,
+  val avgWindLabel: String,
+  val warmestLabel: String,
+  val coolestLabel: String,
+  val rainyStationsLabel: String,
+  val stormStationsLabel: String,
+  val allStationsDry: String,
+  val viewOnMap: String,
+  val unavailable: String,
+  val locationsWord: String,
+  val aqExplanationTitle: String,
+  val pm25Desc: String,
+  val pm10Desc: String,
+  val no2Desc: String,
+  val o3Desc: String,
+  val coDesc: String,
+  val aqiPartialNote: String,
+  val mapErrorTitle: String,
+  val mapErrorBody: String,
+  val mapTapHint: String,
+  val stationsLabel: String,
+  val browseByRegion: String,
 ) {
+  fun regionName(region: AlgeriaRegion): String =
+    when (region) {
+      AlgeriaRegion.ALL -> mapFilterAll
+      AlgeriaRegion.NORTH -> mapFilterNorth
+      AlgeriaRegion.HIGHLANDS -> mapFilterHighlands
+      AlgeriaRegion.SOUTH -> mapFilterSouth
+      AlgeriaRegion.SAHARA -> mapFilterSahara
+      AlgeriaRegion.NEW_WILAYAS -> mapFilterNew
+    }
+
+  fun regionSubtitle(region: AlgeriaRegion): String =
+    when (region) {
+      AlgeriaRegion.NORTH -> regionCoastalLabel
+      AlgeriaRegion.HIGHLANDS -> regionHighlandsSubtitle
+      AlgeriaRegion.SOUTH -> regionSouthSubtitle
+      AlgeriaRegion.SAHARA -> regionSaharaSubtitle
+      else -> ""
+    }
   fun weatherDescription(code: Int): String =
     if (isArabic) {
       when (code) {
@@ -404,6 +456,39 @@ val EnglishStrings =
     noMatches = "No matching wilaya or commune found.",
     versionLabel = "Version 1.0 · Official CARLOS4QUALITY Edition",
     newBadgeShort = "NEW",
+    algeriaWeatherCenter = "Algeria Weather Center",
+    majorCitiesTitle = "Major Algerian Cities",
+    mapFilterSahara = "Sahara",
+    regionalInsightsTitle = "Daily Regional Weather Insights",
+    regionalInsightsSubtitle = "Live summaries computed from real Open-Meteo readings across 69 wilayas",
+    regionalInsightsLoading = "Loading live regional readings across Algeria…",
+    regionalInsightsUnavailable = "Regional summary unavailable offline. Tap retry to load live stations.",
+    regionCoastalLabel = "Coastal & Tell Atlas",
+    regionHighlandsSubtitle = "High Plateaus & Aurès",
+    regionSouthSubtitle = "Northern Sahara & Oases",
+    regionSaharaSubtitle = "Deep Sahara & Hoggar",
+    avgTempLabel = "Avg",
+    avgWindLabel = "Avg Wind",
+    warmestLabel = "Warmest",
+    coolestLabel = "Coolest",
+    rainyStationsLabel = "with rain",
+    stormStationsLabel = "storm",
+    allStationsDry = "No rain reported right now",
+    viewOnMap = "View on map",
+    unavailable = "Unavailable",
+    locationsWord = "saved locations",
+    aqExplanationTitle = "Pollutant Guide",
+    pm25Desc = "Fine inhalable particles",
+    pm10Desc = "Coarse dust & particles",
+    no2Desc = "Traffic & urban gas",
+    o3Desc = "Ground-level ozone",
+    coDesc = "Carbon monoxide",
+    aqiPartialNote = "Overall AQI index unavailable; showing available pollutant readings.",
+    mapErrorTitle = "Live map data unavailable",
+    mapErrorBody = "Could not reach Open-Meteo for the 69 wilaya stations. Check your connection and retry.",
+    mapTapHint = "Pinch to zoom · Tap any wilaya marker for details",
+    stationsLabel = "stations",
+    browseByRegion = "Browse by Region",
   )
 
 val ArabicStrings =
@@ -516,6 +601,39 @@ val ArabicStrings =
     noMatches = "لا توجد ولاية أو بلدية مطابقة للبحث.",
     versionLabel = "الإصدار 1.0 · النسخة الرسمية CARLOS4QUALITY",
     newBadgeShort = "جديدة",
+    algeriaWeatherCenter = "مركز طقس الجزائر",
+    majorCitiesTitle = "المدن الجزائرية الكبرى",
+    mapFilterSahara = "الصحراء",
+    regionalInsightsTitle = "ملخص الطقس الإقليمي اليومي",
+    regionalInsightsSubtitle = "ملخصات مباشرة محسوبة من قراءات Open-Meteo الحقيقية عبر 69 ولاية",
+    regionalInsightsLoading = "جاري تحميل القراءات المباشرة لمناطق الجزائر…",
+    regionalInsightsUnavailable = "الملخص الإقليمي غير متاح دون اتصال. أعد المحاولة لجلب المحطات المباشرة.",
+    regionCoastalLabel = "الساحل وأطلس التل",
+    regionHighlandsSubtitle = "الهضاب العليا والأوراس",
+    regionSouthSubtitle = "شمال الصحراء والواحات",
+    regionSaharaSubtitle = "الصحراء الكبرى والهقار",
+    avgTempLabel = "المتوسط",
+    avgWindLabel = "متوسط الرياح",
+    warmestLabel = "الأعلى حرارة",
+    coolestLabel = "الأقل حرارة",
+    rainyStationsLabel = "تشهد أمطاراً",
+    stormStationsLabel = "عواصف",
+    allStationsDry = "لا توجد أمطار مسجلة حالياً",
+    viewOnMap = "عرض على الخريطة",
+    unavailable = "غير متوفر",
+    locationsWord = "مواقع محفوظة",
+    aqExplanationTitle = "دليل الملوثات",
+    pm25Desc = "جسيمات دقيقة قابلة للاستنشاق",
+    pm10Desc = "غبار وجسيمات خشنة",
+    no2Desc = "غازات مرورية وحضرية",
+    o3Desc = "الأوزون السطحي",
+    coDesc = "أول أكسيد الكربون",
+    aqiPartialNote = "المؤشر العام غير متوفر؛ يتم عرض القياسات المتاحة فقط.",
+    mapErrorTitle = "بيانات الخريطة المباشرة غير متاحة",
+    mapErrorBody = "تعذر الاتصال بـ Open-Meteo لجلب محطات 69 ولاية. تحقق من الإنترنت وأعد المحاولة.",
+    mapTapHint = "قرّب بالإصبعين · اضغط على أي ولاية للتفاصيل",
+    stationsLabel = "محطة",
+    browseByRegion = "تصفح حسب المنطقة",
   )
 
 object Formatters {

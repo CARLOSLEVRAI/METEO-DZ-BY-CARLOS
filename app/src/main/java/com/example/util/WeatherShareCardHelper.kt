@@ -101,38 +101,14 @@ object WeatherShareCardHelper {
     canvas.drawRoundRect(cardRect, 56f, 56f, cardBg)
     canvas.drawRoundRect(cardRect, 56f, 56f, cardBorder)
 
-    // Circular original CARLOS4QUALITY logo (intact, uncropped aspect)
-    val logoSize = 148
-    val logoLeft = 112f
-    val logoTop = 116f
-    val rawLogo = BitmapFactory.decodeResource(context.resources, R.drawable.carlos_logo)
+    // Official METEO DZ BY CARLOS logo (intact squircle, uncropped aspect)
+    val logoSize = 156
+    val logoLeft = 108f
+    val logoTop = 112f
+    val rawLogo = BitmapFactory.decodeResource(context.resources, R.drawable.meteo_dz_logo)
     if (rawLogo != null) {
       val scaled = Bitmap.createScaledBitmap(rawLogo, logoSize, logoSize, true)
-      canvas.save()
-      val clipPath =
-        Path().apply {
-          addCircle(
-            logoLeft + logoSize / 2f,
-            logoTop + logoSize / 2f,
-            logoSize / 2f,
-            Path.Direction.CW,
-          )
-        }
-      canvas.clipPath(clipPath)
       canvas.drawBitmap(scaled, logoLeft, logoTop, null)
-      canvas.restore()
-      val ringPaint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          style = Paint.Style.STROKE
-          strokeWidth = 4f
-          color = Color.parseColor("#38BDF8")
-        }
-      canvas.drawCircle(
-        logoLeft + logoSize / 2f,
-        logoTop + logoSize / 2f,
-        logoSize / 2f + 2f,
-        ringPaint,
-      )
     }
 
     // Header brand text

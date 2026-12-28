@@ -1,6 +1,8 @@
 package com.example.data.repository
 
 import android.content.Context
+import com.example.data.model.AlgeriaGeography
+import com.example.data.model.AlgeriaRegion
 import com.example.data.model.Commune
 import com.example.data.model.GeoPoint
 import com.example.data.model.SelectedLocation
@@ -128,8 +130,18 @@ class AlgeriaLocationRepository(
       isGps = false,
     )
 
-  fun searchWilayas(query: String, onlyNew: Boolean = false): List<Wilaya> {
-    val base = if (onlyNew) wilayas.filter { it.isNew } else wilayas
+  fun wilayasByRegion(region: AlgeriaRegion): List<Wilaya> =
+    when (region) {
+      AlgeriaRegion.ALL -> wilayas
+      AlgeriaRegion.NORTH -> wilayas.filter { it.region == AlgeriaRegion.NORTH }
+      AlgeriaRegion.HIGHLANDS -> wilayas.filter { it.region == AlgeriaRegion.HIGHLANDS }
+      AlgeriaRegion.SOUTH -> wilayas.filter { it.region == AlgeriaRegion.SOUTH }
+      AlgeriaRegion.SAHARA -> wilayas.filter { it.region == AlgeriaRegion.SAHARA }
+      AlgeriaRegion.NEW_WILAYAS -> wilayas.filter { it.isNew }
+    }
+
+  fun searchWilayas(query: String, regionFilter: AlgeriaRegion = AlgeriaRegion.ALL): List<Wilaya> {
+    val base = wilayasByRegion(regionFilter)
     val q = query.trim()
     if (q.isEmpty()) return base
     val qAscii = normalizeAscii(q)
@@ -204,8 +216,11 @@ class AlgeriaLocationRepository(
     }
   }
 
+  fun majorHubWilayas(): List<Wilaya> =
+    AlgeriaGeography.majorHubOrder.mapNotNull { wilayaByCode[it] }
+
   fun popularWilayas(): List<Wilaya> {
-    val codes = listOf(16, 31, 25, 23, 19, 6, 15, 30, 11, 59, 60, 68)
+    val codes = listOf(16, 31, 25, 23, 6, 13, 19, 5, 47, 11, 1, 7, 30, 8, 59, 60, 68, 56)
     return codes.mapNotNull { wilayaByCode[it] }
   }
 

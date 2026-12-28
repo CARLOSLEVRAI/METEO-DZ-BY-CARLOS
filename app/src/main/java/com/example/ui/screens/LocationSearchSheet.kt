@@ -46,10 +46,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AssistChip
+import com.example.data.model.AlgeriaRegion
 import com.example.data.model.Commune
 import com.example.data.model.GeocodingResultDto
 import com.example.data.model.Wilaya
 import com.example.ui.SearchSheetState
+import com.example.ui.components.regionAccentColor
 import com.example.ui.strings.AppStrings
 import com.example.ui.theme.LocalMeteoColors
 
@@ -57,11 +63,12 @@ import com.example.ui.theme.LocalMeteoColors
 @Composable
 fun LocationSearchSheet(
   state: SearchSheetState,
+  majorHubs: List<Wilaya>,
   totalCommunes: Int,
   favoriteIds: Set<String>,
   strings: AppStrings,
   onQueryChange: (String) -> Unit,
-  onToggleOnlyNew: () -> Unit,
+  onSelectRegionFilter: (AlgeriaRegion) -> Unit,
   onToggleExpandWilaya: (Int) -> Unit,
   onSelectWilaya: (Wilaya) -> Unit,
   onSelectCommune: (Commune) -> Unit,
@@ -129,22 +136,29 @@ fun LocationSearchSheet(
 
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        FilterChip(
-          selected = !state.onlyNewWilayas,
-          onClick = { if (state.onlyNewWilayas) onToggleOnlyNew() },
-          label = { Text(strings.allWilayas) },
-          modifier = Modifier.testTag("search_filter_all"),
-        )
-        FilterChip(
-          selected = state.onlyNewWilayas,
-          onClick = { if (!state.onlyNewWilayas) onToggleOnlyNew() },
-          label = { Text(strings.newWilayasBadge) },
-          modifier = Modifier.testTag("search_filter_new"),
-        )
-        Spacer(Modifier.weight(1f))
+        Row(
+          modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          listOf(
+            AlgeriaRegion.ALL to strings.mapFilterAll,
+            AlgeriaRegion.NORTH to strings.mapFilterNorth,
+            AlgeriaRegion.HIGHLANDS to strings.mapFilterHighlands,
+            AlgeriaRegion.SOUTH to strings.mapFilterSouth,
+            AlgeriaRegion.SAHARA to strings.mapFilterSahara,
+            AlgeriaRegion.NEW_WILAYAS to strings.mapFilterNew,
+          ).forEach { (region, label) ->
+            FilterChip(
+              selected = state.regionFilter == region,
+              onClick = { onSelectRegionFilter(region) },
+              label = { Text(label) },
+              modifier = Modifier.testTag("search_filter_${region.name.lowercase()}"),
+            )
+          }
+        }
         IconButton(onClick = onRequestGps, modifier = Modifier.testTag("search_gps_button")) {
           Icon(
             Icons.Rounded.MyLocation,
@@ -161,6 +175,29 @@ fun LocationSearchSheet(
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
+        // Quick-access major cities when not searching
+        if (state.query.isBlank() && state.regionFilter == AlgeriaRegion.ALL && majorHubs.isNotEmpty()) {
+          item {
+            Text(
+              strings.majorCitiesTitle,
+              style = MaterialTheme.typography.labelLarge,
+              color = extra.accentCyan,
+              modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+            )
+            LazyRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              items(majorHubs, key = { "search_hub_${it.code}" }) { hub ->
+                AssistChip(
+                  onClick = { onSelectWilaya(hub) },
+                  label = { Text(if (strings.isArabic) hub.nameAr else hub.nameEn) },
+                  modifier = Modifier.testTag("search_major_city_${hub.code}"),
+                )
+              }
+            }
+          }
+        }
         // Direct Commune Matches when searching
         if (state.matchedCommunes.isNotEmpty() && state.query.trim().length >= 2) {
           item {
@@ -211,8 +248,11 @@ fun LocationSearchSheet(
 
         // Wilaya list (expandable to show all communes belonging to each wilaya)
         item {
+          val sectionLabel =
+            if (state.regionFilter == AlgeriaRegion.ALL) strings.allWilayas
+            else strings.regionName(state.regionFilter)
           Text(
-            "${strings.allWilayas} (${state.filteredWilayas.size})",
+            "$sectionLabel (${state.filteredWilayas.size})",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
@@ -285,11 +325,20 @@ fun LocationSearchSheet(
                       }
                     }
                   }
-                  Text(
-                    "${if (strings.isArabic) wilaya.nameEn else wilaya.nameAr} · ${wilaya.communes.size} ${strings.communesCountLabel}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
+                  val regAccent = regionAccentColor(wilaya.region)
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                      "${if (strings.isArabic) wilaya.nameEn else wilaya.nameAr} · ${wilaya.communes.size} ${strings.communesCountLabel}",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                      strings.regionName(wilaya.region),
+                      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                      color = regAccent,
+                    )
+                  }
                 }
                 IconButton(onClick = { onToggleWilayaFavorite(wilaya) }) {
                   Icon(

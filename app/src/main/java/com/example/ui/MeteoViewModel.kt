@@ -10,6 +10,7 @@ import com.example.data.model.AppLanguage
 import com.example.data.model.Commune
 import com.example.data.model.GeoPoint
 import com.example.data.model.GeocodingResultDto
+import com.example.data.model.RegionalInsight
 import com.example.data.model.SelectedLocation
 import com.example.data.model.TemperatureUnit
 import com.example.data.model.ThemeMode
@@ -18,6 +19,7 @@ import com.example.data.model.Wilaya
 import com.example.data.model.WilayaMapSnapshot
 import com.example.data.model.WindUnit
 import com.example.data.repository.FavoriteWeatherSummary
+import com.example.data.repository.RegionalWeatherAnalyzer
 import com.example.data.repository.WeatherFetchResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -46,7 +48,7 @@ sealed interface WeatherUiState {
 data class SearchSheetState(
   val isVisible: Boolean = false,
   val query: String = "",
-  val onlyNewWilayas: Boolean = false,
+  val regionFilter: AlgeriaRegion = AlgeriaRegion.ALL,
   val expandedWilayaCode: Int? = null,
   val filteredWilayas: List<Wilaya> = emptyList(),
   val matchedCommunes: List<Commune> = emptyList(),
@@ -61,6 +63,8 @@ data class MapState(
   val selectedWilayaCode: Int? = null,
   val regionFilter: AlgeriaRegion = AlgeriaRegion.ALL,
   val border: List<GeoPoint> = emptyList(),
+  val lastUpdatedMillis: Long? = null,
+  val isFromCache: Boolean = false,
 )
 
 data class MeteoUiState(
@@ -71,8 +75,10 @@ data class MeteoUiState(
   val isLocatingGps: Boolean = false,
   val forecastDaysMode: Int = 7, // 7 or 16
   val allWilayas: List<Wilaya> = emptyList(),
+  val majorHubs: List<Wilaya> = emptyList(),
   val popularWilayas: List<Wilaya> = emptyList(),
   val totalCommunes: Int = 0,
+  val regionalInsights: List<RegionalInsight> = emptyList(),
   val favoriteSummaries: Map<String, FavoriteWeatherSummary> = emptyMap(),
   val mapState: MapState = MapState(),
   val searchState: SearchSheetState = SearchSheetState(),
@@ -111,6 +117,7 @@ class MeteoViewModel(private val container: AppContainer) : ViewModel() {
 
   private var geocodingJob: Job? = null
   private var weatherJob: Job? = null
+  private var batchJob: Job? = null
   private var initialized = false
 
   init {
@@ -120,12 +127,15 @@ class MeteoViewModel(private val container: AppContainer) : ViewModel() {
       _uiState.update {
         it.copy(
           allWilayas = allW,
+          majorHubs = locationRepo.majorHubWilayas(),
           popularWilayas = locationRepo.popularWilayas(),
           totalCommunes = locationRepo.allCommunes.size,
           mapState = it.mapState.copy(border = locationRepo.algeriaBorder),
           searchState = it.searchState.copy(filteredWilayas = allW),
         )
       }
+      // Load shared cached batch readings once so Major Cities, Insights, and Map all have real live data
+      loadMapWeather(forceRefresh = false)
       // Observe initial settings value & load weather
       settings.collect { userSettings ->
         if (!initialized) {
@@ -140,9 +150,43 @@ class MeteoViewModel(private val container: AppContainer) : ViewModel() {
     viewModelScope.launch {
       favorites.collect { favList ->
         if (favList.isNotEmpty()) {
-          val summaries = weatherRepo.fetchFavoritesSummary(favList)
-          _uiState.update { it.copy(favoriteSummaries = summaries) }
+          refreshFavoriteSummaries(favList)
+        } else {
+          _uiState.update { it.copy(favoriteSummaries = emptyMap()) }
         }
+      }
+    }
+  }
+
+  private fun refreshFavoriteSummaries(favList: List<SelectedLocation>) {
+    viewModelScope.launch {
+      val snapsByCode = _uiState.value.mapState.snapshots.associateBy { it.wilaya.code }
+      val prefilled = HashMap<String, FavoriteWeatherSummary>()
+      val missing = ArrayList<SelectedLocation>()
+      favList.forEach { loc ->
+        val isCapital = loc.id == "w${loc.wilayaCode}_capital"
+        val snap = if (isCapital) snapsByCode[loc.wilayaCode] else null
+        if (snap != null) {
+          prefilled[loc.id] =
+            FavoriteWeatherSummary(
+              temperatureC = snap.temperatureC,
+              tempMaxC = null,
+              tempMinC = null,
+              weatherCode = snap.weatherCode,
+              windSpeedKmh = snap.windSpeedKmh,
+              humidityPercent = null,
+              isDay = snap.isDay,
+            )
+        } else {
+          missing.add(loc)
+        }
+      }
+      if (prefilled.isNotEmpty()) {
+        _uiState.update { it.copy(favoriteSummaries = it.favoriteSummaries + prefilled) }
+      }
+      if (missing.isNotEmpty()) {
+        val fetched = weatherRepo.fetchFavoritesSummary(missing)
+        _uiState.update { it.copy(favoriteSummaries = prefilled + fetched) }
       }
     }
   }
@@ -150,7 +194,19 @@ class MeteoViewModel(private val container: AppContainer) : ViewModel() {
   fun selectTab(tab: MainTab) {
     _uiState.update { it.copy(activeTab = tab) }
     if (tab == MainTab.MAP && _uiState.value.mapState.snapshots.isEmpty()) {
-      loadMapWeather()
+      loadMapWeather(forceRefresh = false)
+    }
+  }
+
+  fun openMapWithRegion(region: AlgeriaRegion) {
+    _uiState.update {
+      it.copy(
+        activeTab = MainTab.MAP,
+        mapState = it.mapState.copy(regionFilter = region),
+      )
+    }
+    if (_uiState.value.mapState.snapshots.isEmpty()) {
+      loadMapWeather(forceRefresh = false)
     }
   }
 
@@ -169,9 +225,7 @@ class MeteoViewModel(private val container: AppContainer) : ViewModel() {
 
   fun refreshWeather() {
     loadWeatherFor(settings.value.selectedLocation, forceRefresh = true)
-    if (_uiState.value.activeTab == MainTab.MAP) {
-      loadMapWeather()
-    }
+    loadMapWeather(forceRefresh = true)
   }
 
   fun loadWeatherFor(location: SelectedLocation, forceRefresh: Boolean) {
@@ -208,40 +262,60 @@ class MeteoViewModel(private val container: AppContainer) : ViewModel() {
       }
   }
 
-  fun loadMapWeather() {
-    viewModelScope.launch {
-      locationRepo.ensureLoaded()
-      val wilayas = locationRepo.wilayas
-      _uiState.update {
-        it.copy(mapState = it.mapState.copy(isLoading = true, errorMessage = null, border = locationRepo.algeriaBorder))
+  fun loadMapWeather(forceRefresh: Boolean = false) {
+    if (batchJob?.isActive == true && !forceRefresh) return
+    batchJob?.cancel()
+    batchJob =
+      viewModelScope.launch {
+        locationRepo.ensureLoaded()
+        val wilayas = locationRepo.wilayas
+        _uiState.update {
+          it.copy(
+            mapState =
+              it.mapState.copy(
+                isLoading = true,
+                errorMessage = null,
+                border = locationRepo.algeriaBorder,
+              )
+          )
+        }
+        weatherRepo
+          .fetchBatchForWilayas(wilayas, forceRefresh = forceRefresh)
+          .onSuccess { result ->
+            val insights = RegionalWeatherAnalyzer.computeInsights(result.snapshots)
+            _uiState.update {
+              it.copy(
+                regionalInsights = insights,
+                mapState =
+                  it.mapState.copy(
+                    isLoading = false,
+                    snapshots = result.snapshots,
+                    errorMessage = null,
+                    lastUpdatedMillis = result.fetchedAtMillis,
+                    isFromCache = result.isFromCache,
+                    selectedWilayaCode =
+                      it.mapState.selectedWilayaCode
+                        ?: settings.value.selectedLocation.wilayaCode.takeIf { c -> c in 1..69 }
+                        ?: 16,
+                  ),
+              )
+            }
+            if (favorites.value.isNotEmpty()) {
+              refreshFavoriteSummaries(favorites.value)
+            }
+          }
+          .onFailure { err ->
+            _uiState.update {
+              it.copy(
+                mapState =
+                  it.mapState.copy(
+                    isLoading = false,
+                    errorMessage = err.localizedMessage ?: "Failed to load map weather",
+                  )
+              )
+            }
+          }
       }
-      weatherRepo
-        .fetchBatchForWilayas(wilayas)
-        .onSuccess { list ->
-          _uiState.update {
-            it.copy(
-              mapState =
-                it.mapState.copy(
-                  isLoading = false,
-                  snapshots = list,
-                  selectedWilayaCode =
-                    it.mapState.selectedWilayaCode ?: settings.value.selectedLocation.wilayaCode.takeIf { c -> c in 1..69 } ?: 16,
-                )
-            )
-          }
-        }
-        .onFailure { err ->
-          _uiState.update {
-            it.copy(
-              mapState =
-                it.mapState.copy(
-                  isLoading = false,
-                  errorMessage = err.localizedMessage ?: "Failed to load map weather",
-                )
-            )
-          }
-        }
-    }
   }
 
   fun setMapRegionFilter(region: AlgeriaRegion) {
@@ -293,7 +367,7 @@ class MeteoViewModel(private val container: AppContainer) : ViewModel() {
             SearchSheetState(
               isVisible = true,
               query = "",
-              onlyNewWilayas = false,
+              regionFilter = AlgeriaRegion.ALL,
               expandedWilayaCode = initialWilayaCode,
               filteredWilayas = wilayas,
               matchedCommunes =
@@ -311,8 +385,8 @@ class MeteoViewModel(private val container: AppContainer) : ViewModel() {
   }
 
   fun updateSearchQuery(query: String) {
-    val onlyNew = _uiState.value.searchState.onlyNewWilayas
-    val filteredW = locationRepo.searchWilayas(query, onlyNew = onlyNew)
+    val region = _uiState.value.searchState.regionFilter
+    val filteredW = locationRepo.searchWilayas(query, regionFilter = region)
     val matchedC =
       if (query.trim().length >= 2) locationRepo.searchCommunes(query, limit = 40) else emptyList()
     _uiState.update {
@@ -348,15 +422,14 @@ class MeteoViewModel(private val container: AppContainer) : ViewModel() {
     }
   }
 
-  fun toggleOnlyNewWilayas() {
-    val next = !_uiState.value.searchState.onlyNewWilayas
+  fun setSearchRegionFilter(region: AlgeriaRegion) {
     val query = _uiState.value.searchState.query
     _uiState.update {
       it.copy(
         searchState =
           it.searchState.copy(
-            onlyNewWilayas = next,
-            filteredWilayas = locationRepo.searchWilayas(query, onlyNew = next),
+            regionFilter = region,
+            filteredWilayas = locationRepo.searchWilayas(query, regionFilter = region),
           )
       )
     }

@@ -7,12 +7,14 @@ import com.example.data.local.WeatherCacheEntity
 import com.example.data.model.AirQualityData
 import com.example.data.model.AlertSeverity
 import com.example.data.model.AlertType
+import com.example.data.model.AlgeriaRegion
 import com.example.data.model.CurrentWeather
 import com.example.data.model.DailyForecastPoint
 import com.example.data.model.GeocodingResultDto
 import com.example.data.model.HourlyForecastPoint
 import com.example.data.model.OpenMeteoAirQualityResponse
 import com.example.data.model.OpenMeteoForecastResponse
+import com.example.data.model.RegionalInsight
 import com.example.data.model.SelectedLocation
 import com.example.data.model.WeatherAlert
 import com.example.data.model.WeatherBundle
@@ -46,8 +48,15 @@ class WeatherRepository(
   private val forecastAdapter = moshi.adapter(OpenMeteoForecastResponse::class.java)
   private val aqAdapter = moshi.adapter(OpenMeteoAirQualityResponse::class.java)
 
+  @Volatile private var cachedBatchSnapshots: List<WilayaMapSnapshot> = emptyList()
+  @Volatile private var cachedBatchTimestampMillis: Long = 0L
+
+  val lastBatchUpdatedMillis: Long?
+    get() = cachedBatchTimestampMillis.takeIf { it > 0L }
+
   companion object {
     private const val CACHE_TTL_MILLIS = 15 * 60 * 1000L // 15 min smart cache
+    private const val BATCH_CACHE_TTL_MILLIS = 15 * 60 * 1000L // 15 min batch cache for map & insights
   }
 
   val favoritesFlow: Flow<List<SelectedLocation>> =
@@ -97,6 +106,8 @@ class WeatherRepository(
 
   suspend fun clearCache() {
     cacheDao.clearAll()
+    cachedBatchSnapshots = emptyList()
+    cachedBatchTimestampMillis = 0L
   }
 
   suspend fun getCachedWeather(location: SelectedLocation): WeatherBundle? {
@@ -171,8 +182,26 @@ class WeatherRepository(
     }
   }
 
-  suspend fun fetchBatchForWilayas(wilayas: List<Wilaya>): Result<List<WilayaMapSnapshot>> {
-    if (wilayas.isEmpty()) return Result.success(emptyList())
+  suspend fun fetchBatchForWilayas(
+    wilayas: List<Wilaya>,
+    forceRefresh: Boolean = false,
+  ): Result<BatchWeatherResult> {
+    if (wilayas.isEmpty()) {
+      return Result.success(BatchWeatherResult(emptyList(), 0L, isFromCache = false))
+    }
+    val now = System.currentTimeMillis()
+    if (!forceRefresh &&
+      cachedBatchSnapshots.isNotEmpty() &&
+      now - cachedBatchTimestampMillis < BATCH_CACHE_TTL_MILLIS
+    ) {
+      return Result.success(
+        BatchWeatherResult(
+          snapshots = cachedBatchSnapshots,
+          fetchedAtMillis = cachedBatchTimestampMillis,
+          isFromCache = true,
+        )
+      )
+    }
     return runCatching {
       val chunks = wilayas.chunked(35)
       val out = ArrayList<WilayaMapSnapshot>(wilayas.size)
@@ -195,7 +224,21 @@ class WeatherRepository(
           }
         }
       }
-      out
+      if (out.isEmpty()) error("No station readings returned from Open-Meteo")
+      val fetchedAt = System.currentTimeMillis()
+      cachedBatchSnapshots = out
+      cachedBatchTimestampMillis = fetchedAt
+      BatchWeatherResult(snapshots = out, fetchedAtMillis = fetchedAt, isFromCache = false)
+    }.recoverCatching { err ->
+      if (cachedBatchSnapshots.isNotEmpty()) {
+        BatchWeatherResult(
+          snapshots = cachedBatchSnapshots,
+          fetchedAtMillis = cachedBatchTimestampMillis,
+          isFromCache = true,
+        )
+      } else {
+        throw err
+      }
     }
   }
 
@@ -425,3 +468,48 @@ data class FavoriteWeatherSummary(
   val humidityPercent: Int?,
   val isDay: Boolean,
 )
+
+data class BatchWeatherResult(
+  val snapshots: List<WilayaMapSnapshot>,
+  val fetchedAtMillis: Long,
+  val isFromCache: Boolean,
+)
+
+object RegionalWeatherAnalyzer {
+  private val orderedRegions =
+    listOf(
+      AlgeriaRegion.NORTH,
+      AlgeriaRegion.HIGHLANDS,
+      AlgeriaRegion.SOUTH,
+      AlgeriaRegion.SAHARA,
+    )
+
+  /**
+   * Computes factual regional weather summaries directly from live Open-Meteo wilaya readings.
+   * Never fabricates data: regions without station readings are omitted.
+   */
+  fun computeInsights(snapshots: List<WilayaMapSnapshot>): List<RegionalInsight> {
+    if (snapshots.isEmpty()) return emptyList()
+    val grouped = snapshots.groupBy { it.wilaya.region }
+    return orderedRegions.mapNotNull { region ->
+      val stations = grouped[region].orEmpty()
+      if (stations.isEmpty()) return@mapNotNull null
+      val warmest = stations.maxBy { it.temperatureC }
+      val coolest = stations.minBy { it.temperatureC }
+      RegionalInsight(
+        region = region,
+        stationCount = stations.size,
+        avgTempC = stations.map { it.temperatureC }.average(),
+        minTempC = coolest.temperatureC,
+        maxTempC = warmest.temperatureC,
+        warmestWilaya = warmest.wilaya,
+        coolestWilaya = coolest.wilaya,
+        avgWindKmh = stations.map { it.windSpeedKmh }.average(),
+        maxWindKmh = stations.maxOf { it.windSpeedKmh },
+        rainyCount = stations.count { WmoWeatherHelper.isRainCode(it.weatherCode) },
+        stormCount = stations.count { WmoWeatherHelper.isStormCode(it.weatherCode) },
+      )
+    }
+  }
+}
+

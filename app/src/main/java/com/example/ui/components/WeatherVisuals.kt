@@ -48,27 +48,27 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Displays the user's original CARLOS4QUALITY logo completely intact without distortion.
+ * Displays the official METEO DZ BY CARLOS logo intact with its original proportions and identity.
  */
 @Composable
 fun CarlosBrandLogo(
   size: Dp,
   modifier: Modifier = Modifier,
-  showGlowRing: Boolean = true,
+  showGlowRing: Boolean = false,
 ) {
   Box(
     modifier =
       modifier
         .size(size)
-        .clip(CircleShape)
+        .clip(RoundedCornerShape(size * 0.22f))
         .then(
           if (showGlowRing) {
             Modifier.border(
               BorderStroke(
-                2.dp,
-                Brush.sweepGradient(listOf(ElectricCyan, CarlosMagenta, Color(0xFF2B9BFF), ElectricCyan)),
+                1.5.dp,
+                Color(0x6638BDF8),
               ),
-              CircleShape,
+              RoundedCornerShape(size * 0.22f),
             )
           } else {
             Modifier
@@ -76,10 +76,10 @@ fun CarlosBrandLogo(
         )
   ) {
     Image(
-      painter = painterResource(id = R.drawable.carlos_logo),
-      contentDescription = "CARLOS4QUALITY Official Logo",
-      contentScale = ContentScale.Crop,
-      modifier = Modifier.fillMaxSize().clip(CircleShape),
+      painter = painterResource(id = R.drawable.meteo_dz_logo),
+      contentDescription = "METEO DZ BY CARLOS Official Logo",
+      contentScale = ContentScale.Fit,
+      modifier = Modifier.fillMaxSize(),
     )
   }
 }

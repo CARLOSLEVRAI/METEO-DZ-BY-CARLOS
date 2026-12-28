@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
@@ -46,22 +47,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.UserSettings
+import com.example.data.model.AlgeriaGeography
 import com.example.data.model.AlgeriaRegion
 import com.example.data.model.Wilaya
 import com.example.data.model.WilayaMapSnapshot
 import com.example.ui.MapState
 import com.example.ui.components.AnimatedWeatherIcon
 import com.example.ui.components.GlassCard
+import com.example.ui.components.regionAccentColor
 import com.example.ui.strings.AppStrings
 import com.example.ui.strings.Formatters
 import com.example.ui.theme.LocalMeteoColors
@@ -83,6 +94,7 @@ fun AlgeriaMapScreen(
   modifier: Modifier = Modifier,
 ) {
   val extra = LocalMeteoColors.current
+  val textMeasurer = rememberTextMeasurer()
   var zoom by remember { mutableFloatStateOf(1f) }
   var pan by remember { mutableStateOf(Offset.Zero) }
 
@@ -94,6 +106,7 @@ fun AlgeriaMapScreen(
         AlgeriaRegion.NORTH -> allWilayas.filter { it.region == AlgeriaRegion.NORTH }
         AlgeriaRegion.HIGHLANDS -> allWilayas.filter { it.region == AlgeriaRegion.HIGHLANDS }
         AlgeriaRegion.SOUTH -> allWilayas.filter { it.region == AlgeriaRegion.SOUTH }
+        AlgeriaRegion.SAHARA -> allWilayas.filter { it.region == AlgeriaRegion.SAHARA }
         AlgeriaRegion.NEW_WILAYAS -> allWilayas.filter { it.isNew }
       }
     }
@@ -120,9 +133,15 @@ fun AlgeriaMapScreen(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Column {
+      Column(modifier = Modifier.weight(1f)) {
         Text(strings.mapTitle, style = MaterialTheme.typography.headlineLarge, color = extra.heroText)
-        Text(strings.mapSubtitle, style = MaterialTheme.typography.bodyMedium, color = extra.heroMuted)
+        val subtitle =
+          if (mapState.lastUpdatedMillis != null && mapState.lastUpdatedMillis > 0L) {
+            "${strings.mapSubtitle} · ${strings.lastUpdated} ${Formatters.formatUpdatedTime(mapState.lastUpdatedMillis, strings.isArabic)}"
+          } else {
+            strings.mapSubtitle
+          }
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = extra.heroMuted)
       }
       Row {
         IconButton(
@@ -165,6 +184,7 @@ fun AlgeriaMapScreen(
         AlgeriaRegion.NORTH to strings.mapFilterNorth,
         AlgeriaRegion.HIGHLANDS to strings.mapFilterHighlands,
         AlgeriaRegion.SOUTH to strings.mapFilterSouth,
+        AlgeriaRegion.SAHARA to strings.mapFilterSahara,
         AlgeriaRegion.NEW_WILAYAS to strings.mapFilterNew,
       ).forEach { (region, label) ->
         FilterChip(
@@ -175,6 +195,13 @@ fun AlgeriaMapScreen(
         )
       }
     }
+
+    Text(
+      strings.mapTapHint,
+      style = MaterialTheme.typography.labelSmall,
+      color = extra.heroMuted,
+      modifier = Modifier.padding(horizontal = 4.dp),
+    )
 
     // Interactive Algeria Map Canvas
     GlassCard(
@@ -280,7 +307,19 @@ fun AlgeriaMapScreen(
             )
           }
 
-          // Wilaya markers color-coded by live Open-Meteo temperature
+          // Wilaya markers color-coded by live Open-Meteo temperature + smart decluttered temperature pills
+          val placedLabelRects = mutableListOf<Rect>()
+          val prioritized =
+            filteredWilayas.sortedByDescending { w ->
+              when {
+                w.code == selectedWilaya?.code -> 3
+                w.code in AlgeriaGeography.majorMapLabelCodes -> 2
+                else -> 1
+              }
+            }
+          val pillBgDark = Color(0xD90A1633)
+          val pillBgLight = Color(0xE6FFFFFF)
+
           filteredWilayas.forEach { w ->
             val pos = project(w.lon, w.lat)
             val snap = snapshotsByCode[w.code]
@@ -292,11 +331,7 @@ fun AlgeriaMapScreen(
               }
             if (isSelected) {
               drawCircle(color = Color.White.copy(alpha = 0.25f), radius = 16.dp.toPx(), center = pos)
-              drawCircle(
-                color = dotColor,
-                radius = 9.dp.toPx(),
-                center = pos,
-              )
+              drawCircle(color = dotColor, radius = 9.dp.toPx(), center = pos)
               drawCircle(
                 color = Color.White,
                 radius = 9.dp.toPx(),
@@ -319,6 +354,69 @@ fun AlgeriaMapScreen(
               }
             }
           }
+
+          prioritized.forEach { w ->
+            val snap = snapshotsByCode[w.code] ?: return@forEach
+            val isSelected = w.code == selectedWilaya?.code
+            val isMajor = w.code in AlgeriaGeography.majorMapLabelCodes
+            val showLabel = isSelected || isMajor || zoom >= 1.85f || filteredWilayas.size <= 12
+            if (!showLabel) return@forEach
+
+            val pos = project(w.lon, w.lat)
+            if (pos.x < 12f || pos.x > size.width - 12f || pos.y < 12f || pos.y > size.height - 12f) {
+              return@forEach
+            }
+
+            val tempStr = Formatters.formatTemp(snap.temperatureC, settings.temperatureUnit)
+            val labelText =
+              if (isSelected || zoom >= 2.2f || (isMajor && zoom >= 1.4f)) {
+                val cityShort = if (strings.isArabic) w.nameAr else w.nameEn.substringBefore(" ")
+                "$cityShort $tempStr"
+              } else {
+                tempStr
+              }
+
+            val layoutResult =
+              textMeasurer.measure(
+                text = labelText,
+                style =
+                  TextStyle(
+                    fontSize = if (isSelected) 11.sp else 9.5.sp,
+                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
+                    color = if (extra.isDark) Color.White else Color(0xFF0B1733),
+                  ),
+              )
+            val padH = 5.dp.toPx()
+            val padV = 2.dp.toPx()
+            val pillW = layoutResult.size.width + padH * 2
+            val pillH = layoutResult.size.height + padV * 2
+            val left = (pos.x - pillW / 2f).coerceIn(4f, (size.width - pillW - 4f).coerceAtLeast(4f))
+            val top = pos.y - (if (isSelected) 14.dp.toPx() else 9.dp.toPx()) - pillH
+            val rect = Rect(left, top, left + pillW, top + pillH)
+
+            if (!isSelected && placedLabelRects.any { it.overlaps(rect) }) return@forEach
+            placedLabelRects.add(rect)
+
+            val dotColor = tempToColor(snap.temperatureC)
+            drawRoundRect(
+              color = if (isSelected) dotColor else if (extra.isDark) pillBgDark else pillBgLight,
+              topLeft = Offset(rect.left, rect.top),
+              size = Size(rect.width, rect.height),
+              cornerRadius = CornerRadius(pillH / 2f, pillH / 2f),
+            )
+            drawRoundRect(
+              color = if (isSelected) Color.White else dotColor.copy(alpha = 0.7f),
+              topLeft = Offset(rect.left, rect.top),
+              size = Size(rect.width, rect.height),
+              cornerRadius = CornerRadius(pillH / 2f, pillH / 2f),
+              style = Stroke(width = if (isSelected) 1.5.dp.toPx() else 1.dp.toPx()),
+            )
+            drawText(
+              textLayoutResult = layoutResult,
+              color = if (isSelected) Color(0xFF041024) else if (extra.isDark) Color.White else Color(0xFF0B1733),
+              topLeft = Offset(rect.left + padH, rect.top + padV),
+            )
+          }
         }
 
         // Loading chip overlay
@@ -339,6 +437,54 @@ fun AlgeriaMapScreen(
               )
               Spacer(Modifier.width(8.dp))
               Text(strings.mapLoading, style = MaterialTheme.typography.labelMedium, color = extra.heroText)
+            }
+          }
+        }
+
+        // Error / Offline retry card when live map readings failed and no cache exists
+        if (mapState.errorMessage != null && mapState.snapshots.isEmpty() && !mapState.isLoading) {
+          Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = extra.glassCardStrong,
+            border = androidx.compose.foundation.BorderStroke(1.dp, extra.heatCoral.copy(alpha = 0.45f)),
+            modifier =
+              Modifier.align(Alignment.Center)
+                .padding(horizontal = 24.dp)
+                .testTag("map_error_card"),
+          ) {
+            Column(
+              modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+              Icon(
+                Icons.Rounded.CloudOff,
+                contentDescription = null,
+                tint = extra.heatCoral,
+                modifier = Modifier.size(32.dp),
+              )
+              Spacer(Modifier.height(6.dp))
+              Text(
+                strings.mapErrorTitle,
+                style = MaterialTheme.typography.titleMedium,
+                color = extra.heroText,
+                textAlign = TextAlign.Center,
+              )
+              Spacer(Modifier.height(4.dp))
+              Text(
+                strings.mapErrorBody,
+                style = MaterialTheme.typography.bodySmall,
+                color = extra.heroMuted,
+                textAlign = TextAlign.Center,
+              )
+              Spacer(Modifier.height(10.dp))
+              Button(
+                onClick = onRefreshMap,
+                modifier = Modifier.testTag("map_error_retry_button"),
+              ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(strings.retry)
+              }
             }
           }
         }
@@ -424,14 +570,15 @@ fun AlgeriaMapScreen(
                   }
                 }
               }
+              val regColor = regionAccentColor(selectedWilaya.region)
               Text(
                 if (selectedSnapshot != null) {
-                  "${strings.weatherDescription(selectedSnapshot.weatherCode)} · ${Formatters.formatWind(selectedSnapshot.windSpeedKmh, settings.windUnit, strings.isArabic)}"
+                  "${strings.regionName(selectedWilaya.region)} · ${strings.weatherDescription(selectedSnapshot.weatherCode)} · ${Formatters.formatWind(selectedSnapshot.windSpeedKmh, settings.windUnit, strings.isArabic)}"
                 } else {
-                  "${selectedWilaya.communes.size} ${strings.communesCountLabel}"
+                  "${strings.regionName(selectedWilaya.region)} · ${selectedWilaya.communes.size} ${strings.communesCountLabel}"
                 },
-                style = MaterialTheme.typography.bodyMedium,
-                color = extra.heroMuted,
+                style = MaterialTheme.typography.bodySmall,
+                color = regColor,
               )
             }
           }
