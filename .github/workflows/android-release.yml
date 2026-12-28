@@ -75,8 +75,57 @@ jobs:
         run: |
           set -euo pipefail
           KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_FILE"
-          chmod 600 "$KEYSTORE_FILE"
+          KEYSTORE_FILE="$KEYSTORE_FILE" python3 - <<'PY'
+          import base64
+          import os
+          import re
+          import sys
+
+          raw = os.environ.get("ANDROID_KEYSTORE_BASE64", "")
+          out_path = os.environ["KEYSTORE_FILE"]
+
+          def fail(msg: str) -> None:
+              print(f"::error::{msg}", file=sys.stderr)
+              sys.exit(1)
+
+          if not raw:
+              fail("ANDROID_KEYSTORE_BASE64 is empty.")
+
+          # Strip optional UTF-8 BOM and all ASCII whitespace (CR, LF, spaces, tabs)
+          has_bom = raw.startswith("\ufeff")
+          stripped = raw.lstrip("\ufeff")
+          if "\x00" in stripped:
+              fail("ANDROID_KEYSTORE_BASE64 contains null bytes (likely UTF-16 encoded). Re-encode release.jks as ASCII Base64 without BOM.")
+          if "-----BEGIN" in stripped or "-----END" in stripped:
+              fail("ANDROID_KEYSTORE_BASE64 contains PEM headers (for example from certutil -encode). Use [Convert]::ToBase64String([IO.File]::ReadAllBytes(...)) instead.")
+          if re.search(r"[A-Za-z]:\\", stripped) or stripped.strip().lower().endswith((".jks", ".txt", ".keystore")):
+              fail("ANDROID_KEYSTORE_BASE64 looks like a file path instead of the Base64 contents of release.jks.")
+
+          cleaned = "".join(stripped.split())
+          if not cleaned:
+              fail("ANDROID_KEYSTORE_BASE64 contains only whitespace.")
+
+          invalid_count = len(re.findall(r"[^A-Za-z0-9+/=]", cleaned))
+          if invalid_count > 0:
+              fail(f"ANDROID_KEYSTORE_BASE64 contains {invalid_count} invalid non-Base64 character(s) (length={len(cleaned)}, bom={has_bom}). Re-copy the raw Base64 output with no quotes or extra text.")
+
+          if len(cleaned) % 4 != 0:
+              fail(f"ANDROID_KEYSTORE_BASE64 length ({len(cleaned)}) is not a multiple of 4 (likely truncated or extra character added during copy/paste).")
+
+          try:
+              decoded = base64.b64decode(cleaned, validate=True)
+          except Exception:
+              fail(f"ANDROID_KEYSTORE_BASE64 failed strict Base64 decoding (length={len(cleaned)}, bom={has_bom}). Re-encode release.jks and update the secret.")
+
+          if not decoded:
+              fail("Decoded keystore file is empty. Check ANDROID_KEYSTORE_BASE64.")
+
+          fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+          with os.fdopen(fd, "wb") as f:
+              f.write(decoded)
+          os.chmod(out_path, 0o600)
+          print(f"Decoded release keystore cleanly ({len(decoded)} bytes from {len(cleaned)} Base64 chars, bom_stripped={has_bom}).")
+          PY
 
           if [ ! -s "$KEYSTORE_FILE" ]; then
             echo "::error::Decoded keystore file is empty. Check ANDROID_KEYSTORE_BASE64."

@@ -89,15 +89,49 @@ if (Test-Path $KeystorePath) {
 }
 
 $Bytes = [IO.File]::ReadAllBytes($KeystorePath)
-$Base64 = [Convert]::ToBase64String($Bytes)
-[IO.File]::WriteAllText($Base64File, $Base64, [Text.UTF8Encoding]::new($false))
-try {
-    Set-Clipboard -Value $Base64
-    $CopiedNote = " (also copied to your clipboard)"
-} catch {
-    $CopiedNote = ""
+if ($Bytes.Length -eq 0) {
+    Write-Error "Keystore file is empty: $KeystorePath"
+    exit 1
 }
 
+$Base64 = [Convert]::ToBase64String($Bytes, [Base64FormattingOptions]::None)
+
+# Verify in-memory round-trip matches the original keystore bytes
+$RoundTrip = [Convert]::FromBase64String($Base64)
+if ([Convert]::ToBase64String($RoundTrip) -ne $Base64 -or ($Base64.Length % 4) -ne 0) {
+    Write-Error "Internal Base64 round-trip verification failed."
+    exit 1
+}
+
+# Write pure 7-bit ASCII with NO BOM and NO trailing newline
+[IO.File]::WriteAllText($Base64File, $Base64, [Text.Encoding]::ASCII)
+
+# Verify the saved file reads back identically and decodes to the exact same byte count
+$SavedText = [IO.File]::ReadAllText($Base64File, [Text.Encoding]::ASCII)
+$SavedBytes = [Convert]::FromBase64String($SavedText)
+if ($SavedText -ne $Base64 -or $SavedBytes.Length -ne $Bytes.Length) {
+    Write-Error "Verification of written Base64 file failed: $Base64File"
+    exit 1
+}
+
+$CopiedNote = " (clipboard copy skipped — copy contents from the file above)"
+try {
+    Set-Clipboard -Value $Base64
+    $ClipText = (Get-Clipboard -Raw)
+    if ($null -ne $ClipText -and $ClipText.TrimEnd("`r", "`n") -eq $Base64) {
+        $CopiedNote = " (verified and copied to your clipboard)"
+    } else {
+        $CopiedNote = " (WARNING: clipboard did not match file — do NOT paste yet; use Get-Content -Raw or gh secret set)"
+    }
+} catch {
+    $CopiedNote = " (WARNING: Set-Clipboard failed — do NOT paste old clipboard; copy from file above)"
+}
+
+Write-Host ""
+Write-Host "Verified Base64 encoding (no secrets shown):"
+Write-Host "  Keystore bytes  : $($Bytes.Length)"
+Write-Host "  Base64 chars    : $($Base64.Length) (multiple of 4: $(($Base64.Length % 4) -eq 0))"
+Write-Host "  Round-trip OK   : True"
 Write-Host ""
 Write-Host "Done! Add these 4 secrets in GitHub:"
 Write-Host "  Repository -> Settings -> Secrets and variables -> Actions -> New repository secret"
